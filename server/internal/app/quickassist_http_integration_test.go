@@ -401,3 +401,61 @@ func dialErr2(c *websocket.Conn, resp *http.Response, err error) error {
 	}
 	return err
 }
+
+// The tech-issued-code mode over HTTP (ADR-0145): the session options, and a
+// session enrolled while the mode is on, which the ordinary accept refuses and
+// the technician issues a code for.
+func TestHTTPQuickAssistTechIssuedCode(t *testing.T) {
+	h := newHarness(t, false)
+	admin, _ := setUp(t, h)
+	acme := orgID(t, admin, "Acme")
+	base := "/api/v1/organizations/" + acme + "/quickassist"
+
+	var so struct {
+		CodeFromTech bool `json:"codeFromTech"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/quickassist/session-options", nil, &so)
+	if so.CodeFromTech {
+		t.Fatal("tech-issued code is on by default")
+	}
+	wantStatus(t, admin.do("PUT", "/api/v1/quickassist/session-options", "nope"), http.StatusBadRequest, "")
+	admin.expect(http.StatusOK, "PUT", "/api/v1/quickassist/session-options", map[string]bool{"codeFromTech": true}, &so)
+	if !so.CodeFromTech {
+		t.Fatalf("set: %+v", so)
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/quickassist/session-options", nil, &so)
+	if !so.CodeFromTech {
+		t.Fatal("the option did not persist")
+	}
+
+	// A link, enrolled while the mode is on, snapshots it.
+	var made struct {
+		Token string `json:"token"`
+	}
+	admin.expect(http.StatusCreated, "POST", base+"/links", map[string]any{"kind": "one_time", "name": "Support"}, &made)
+	tr, _, err := h.deps.QuickAssist.Download(context.Background(), netip.MustParseAddr("192.0.2.10"), made.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	res, err := h.deps.QuickAssist.Enroll(context.Background(), netip.MustParseAddr("192.0.2.10"), quickassist.EnrollRequest{
+		Ticket: base64.StdEncoding.EncodeToString(tr), PublicKey: base64.StdEncoding.EncodeToString(pub), Code: "424242", Consent: true,
+		Facts: quickassist.Facts{Hostname: "front-desk", Platform: "linux", Elevated: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := res.SessionID
+
+	// The ordinary accept-by-code path is refused; the technician issues the code.
+	wantStatus(t, admin.do("POST", "/api/v1/quickassist/sessions/"+sid+"/accept", map[string]string{"code": "424242"}), http.StatusConflict, "tech_code")
+	var issued struct {
+		Code  string `json:"code"`
+		State string `json:"state"`
+	}
+	admin.expect(http.StatusOK, "POST", "/api/v1/quickassist/sessions/"+sid+"/issue-code", nil, &issued)
+	if len(issued.Code) != 6 {
+		t.Fatalf("issued code: %+v", issued)
+	}
+	wantStatus(t, admin.do("POST", "/api/v1/quickassist/sessions/"+uuid.NewString()+"/issue-code", nil), http.StatusNotFound, "")
+}

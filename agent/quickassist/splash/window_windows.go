@@ -212,8 +212,9 @@ type window struct {
 	logo    []byte // BGRA, logoPx square
 	logoPx  int
 	logoOf  image.Image
-	buttons [2]string // ids of the buttons shown
-	lay     Layout    // where the blocks go for the view shown
+	logoBg  color.NRGBA // the color the logo was composited over
+	buttons [2]string   // ids of the buttons shown
+	lay     Layout      // where the blocks go for the view shown
 }
 
 var theWindow *window // the one window; the callback finds it here
@@ -350,8 +351,9 @@ func (w *window) apply() {
 	w.view = v
 	title, _ := windows.UTF16PtrFromString(v.Title)
 	_, _, _ = pSetWindowText.Call(w.hwnd, uintptr(unsafe.Pointer(title)))
-	if v.Logo != w.logoOf {
-		w.prepareLogo(v.Logo)
+	pal := PaletteFor(v.Theme, v.Accent)
+	if v.Logo != w.logoOf || pal.Surface != w.logoBg {
+		w.prepareLogo(v.Logo, pal.Surface)
 	}
 	w.relayout()
 	// Buttons are right-aligned, the primary one last.
@@ -405,8 +407,9 @@ func (w *window) setEditText(s string) {
 
 // prepareLogo scales the logo to the box (keeping its proportions) and lays
 // it over white as a bottom-up-free BGRA bitmap, ready for StretchDIBits.
-func (w *window) prepareLogo(img image.Image) {
+func (w *window) prepareLogo(img image.Image, bg color.NRGBA) {
 	w.logoOf = img
+	w.logoBg = bg
 	if img == nil {
 		w.logo = nil
 		return
@@ -439,40 +442,43 @@ func (w *window) prepareLogo(img image.Image) {
 
 func rgb(r, g, b byte) uintptr { return uintptr(r) | uintptr(g)<<8 | uintptr(b)<<16 }
 
+func nrgb(c color.NRGBA) uintptr { return rgb(c.R, c.G, c.B) }
+
 func (w *window) paint() {
 	var ps paintStruct
 	hdc, _, _ := pBeginPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps)))
 	defer func() { _, _, _ = pEndPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps))) }()
-	white, _, _ := pCreateSolidBr.Call(rgb(255, 255, 255))
-	defer func() { _, _, _ = pDeleteObject.Call(white) }()
-	all := rect{0, 0, w.px(clientW), w.px(w.lay.ClientH)}
-	_, _, _ = pFillRect.Call(hdc, uintptr(unsafe.Pointer(&all)), white)
-	_, _, _ = pSetBkMode.Call(hdc, transparent)
 	v := w.view
+	pal := PaletteFor(v.Theme, v.Accent)
+	bg, _, _ := pCreateSolidBr.Call(nrgb(pal.Bg))
+	defer func() { _, _, _ = pDeleteObject.Call(bg) }()
+	all := rect{0, 0, w.px(clientW), w.px(w.lay.ClientH)}
+	_, _, _ = pFillRect.Call(hdc, uintptr(unsafe.Pointer(&all)), bg)
+	_, _, _ = pSetBkMode.Call(hdc, transparent)
 	if w.logo != nil {
 		bi := bitmapInfoHeader{size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: int32(w.logoPx), height: -int32(w.logoPx), planes: 1, bits: 32} //nolint:gosec // a pixel size or a Win32 handle, both small
 		_, _, _ = pStretchDIBits.Call(hdc, uintptr(w.px(margin)), uintptr(w.px(margin)), uintptr(w.logoPx), uintptr(w.logoPx),                         //nolint:gosec // a pixel size
 			0, 0, uintptr(w.logoPx), uintptr(w.logoPx), uintptr(unsafe.Pointer(&w.logo[0])), uintptr(unsafe.Pointer(&bi)), 0, 0x00CC0020 /* SRCCOPY */)
 	}
 	textX := margin + logoBox + 16
-	w.text(hdc, "title", v.Title, textX, margin, clientW-textX-margin, 36, rgb(17, 24, 39), dtNoPrefix)
-	w.text(hdc, "body", v.Message, textX, margin+40, clientW-textX-margin, 56, rgb(75, 85, 99), dtWordBreak|dtNoPrefix)
+	w.text(hdc, "title", v.Title, textX, margin, clientW-textX-margin, 36, nrgb(pal.Text), dtNoPrefix)
+	w.text(hdc, "body", v.Message, textX, margin+40, clientW-textX-margin, 56, nrgb(pal.Subtext), dtWordBreak|dtNoPrefix)
 	line := rect{w.px(margin), w.px(dividerY), w.px(clientW - margin), w.px(dividerY + 1)}
-	grey, _, _ := pCreateSolidBr.Call(rgb(229, 231, 235))
-	_, _, _ = pFillRect.Call(hdc, uintptr(unsafe.Pointer(&line)), grey)
-	_, _, _ = pDeleteObject.Call(grey)
-	w.text(hdc, "heading", v.Heading, margin, headingY, clientW-2*margin, 28, rgb(17, 24, 39), dtNoPrefix)
+	div, _, _ := pCreateSolidBr.Call(nrgb(pal.Divider))
+	_, _, _ = pFillRect.Call(hdc, uintptr(unsafe.Pointer(&line)), div)
+	_, _, _ = pDeleteObject.Call(div)
+	w.text(hdc, "heading", v.Heading, margin, headingY, clientW-2*margin, 28, nrgb(pal.Text), dtNoPrefix)
 	l := w.lay
-	w.text(hdc, "body", v.Detail, margin, l.DetailY, clientW-2*margin, l.DetailH, rgb(55, 65, 81), dtWordBreak|dtNoPrefix)
+	w.text(hdc, "body", v.Detail, margin, l.DetailY, clientW-2*margin, l.DetailH, nrgb(pal.Subtext), dtWordBreak|dtNoPrefix)
 	if v.Input != "" {
-		w.text(hdc, "small", v.Input, margin, l.LabelY, clientW-2*margin, layoutLabelH, rgb(75, 85, 99), dtNoPrefix)
+		w.text(hdc, "small", v.Input, margin, l.LabelY, clientW-2*margin, layoutLabelH, nrgb(pal.Subtext), dtNoPrefix)
 	}
 	if v.Code != "" && v.Input == "" {
-		w.text(hdc, "small", "Your session code", margin, l.LabelY, clientW-2*margin, layoutLabelH, rgb(75, 85, 99), dtNoPrefix)
-		w.text(hdc, "code", v.Code, margin, l.CodeY, clientW-2*margin, layoutCodeH, rgb(37, 99, 235), dtNoPrefix)
+		w.text(hdc, "small", "Your session code", margin, l.LabelY, clientW-2*margin, layoutLabelH, nrgb(pal.Subtext), dtNoPrefix)
+		w.text(hdc, "code", v.Code, margin, l.CodeY, clientW-2*margin, layoutCodeH, nrgb(pal.Accent), dtNoPrefix)
 	}
 	if v.Notice != "" {
-		w.text(hdc, "small", v.Notice, margin, l.NoticeY, clientW-2*margin, l.NoticeH, rgb(180, 83, 9), dtWordBreak|dtNoPrefix)
+		w.text(hdc, "small", v.Notice, margin, l.NoticeY, clientW-2*margin, l.NoticeH, nrgb(pal.Notice), dtWordBreak|dtNoPrefix)
 	}
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type WheelEvent } from "react";
 import type { QuickAssistSession } from "../../api/types";
-import { Dialog } from "../../components/Dialog";
-import { Button, SelectField } from "../../components/ui";
+import { Button, Dot, SelectField } from "../../components/ui";
+import { RemoteWindowShell } from "../remote/RemoteWindowShell";
 import {
   decode,
   encodeClipSet,
@@ -61,10 +61,14 @@ function transferText(t: Transfer): string {
  * so do clipboard text and files while the user allows them. It cannot show or control Windows security prompts or the
  * lock screen, which it says when the computer shows one.
  */
-export function DirectViewer({ session, onClose }: { session: QuickAssistSession; onClose: () => void }) {
+export function DirectViewer({ session, onClose }: { session: Pick<QuickAssistSession, "id" | "deviceName">; onClose: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const socket = useRef<WebSocket | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // Bumped by a resize so the 1:1 layout recomputes (its pixel width follows devicePixelRatio, which changes when the
+  // window moves to a screen of another density). "Fit to the window" is handled by CSS object-contain and needs none.
+  const [, setResizeTick] = useState(0);
   const [status, setStatus] = useState<Status>("connecting");
   const [closedWhy, setClosedWhy] = useState("");
   const [hello, setHello] = useState<Hello | null>(null);
@@ -165,14 +169,37 @@ export function DirectViewer({ session, onClose }: { session: QuickAssistSession
     };
   }, [session.id, attempt]);
 
+  // The agent re-sends Hello whenever the user's resolution or monitor layout changes mid-session (ADR-0145 B2). If the
+  // screen being watched is gone, fall back to the main one; otherwise keep the same index and let its new size take.
+  useEffect(() => {
+    if (hello && monitor >= hello.monitors.length) setMonitor(0);
+  }, [hello, monitor]);
+
   const m = hello?.monitors[monitor];
   useEffect(() => {
     const c = canvas.current;
     if (c && m) {
+      // A new Hello with new dimensions for this screen re-sizes the canvas without tearing the session down.
       c.width = m.w;
       c.height = m.h;
     }
   }, [m]);
+
+  // Dynamic resizing (ADR-0145 B2): re-fit when the window or the stage changes size. ResizeObserver is absent in some
+  // test environments, so it is used only when present; the window resize covers the rest.
+  useEffect(() => {
+    const bump = () => setResizeTick((n) => n + 1);
+    window.addEventListener("resize", bump);
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined" && stage.current) {
+      ro = new ResizeObserver(bump);
+      ro.observe(stage.current);
+    }
+    return () => {
+      window.removeEventListener("resize", bump);
+      ro?.disconnect();
+    };
+  }, []);
 
   const paused = control?.paused === true;
   const at = (e: MouseEvent) => {
@@ -249,154 +276,173 @@ export function DirectViewer({ session, onClose }: { session: QuickAssistSession
   const canSwitch = hello?.engines?.includes("meshagent") === true && status !== "closed" && !switching;
   const scaleText = (x: { scale?: number }) => (x.scale && x.scale !== 100 ? `, ${x.scale}% scaling` : "");
   return (
-    <Dialog open onClose={onClose} title={`Screen of ${session.deviceName || "the computer"}`} size="xl">
-      <div className="space-y-2 text-sm">
-        <div className="flex flex-wrap items-end gap-3">
-          <p className="text-muted" role="status">
-            {status === "connecting" && "Connecting…"}
-            {status === "waiting" && "Waiting for the computer's first picture…"}
-            {status === "live" && `Live${firstMs !== null ? `. First picture after ${(firstMs / 1000).toFixed(1)} s.` : "."}`}
-            {status === "closed" && closedWhy}
-          </p>
-          <div className="ml-auto flex flex-wrap items-end gap-2">
-            {hello && hello.monitors.length > 1 && (
-              <SelectField
-                label="Screen"
-                value={String(monitor)}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setMonitor(next);
-                  send(encodeViewer({ monitor: next, refresh: true }));
-                }}
-              >
-                {hello.monitors.map((x, i) => (
-                  <option key={x.id} value={i}>
-                    {x.primary ? "Main screen" : `Screen ${i + 1}`} ({x.w}x{x.h}
-                    {scaleText(x)})
-                  </option>
-                ))}
-              </SelectField>
-            )}
-            <SelectField label="Size" value={fit ? "fit" : "full"} onChange={(e) => setFit(e.target.value === "fit")}>
-              <option value="fit">Fit to the window</option>
-              <option value="full">Full size (1:1)</option>
-            </SelectField>
+    <RemoteWindowShell
+      stageRef={stage}
+      title={
+        <>
+          <Dot tone={status === "live" ? "ok" : status === "closed" ? "danger" : "neutral"} />
+          <span className="truncate">{session.deviceName || "the computer"}</span>
+          <span className="sr-only">, screen</span>
+        </>
+      }
+      subtitle="Quick Assist · Direct"
+      controls={
+        <div className="flex flex-wrap items-end gap-2">
+          {hello && hello.monitors.length > 1 && (
             <SelectField
-              label="Quality"
-              value={String(quality)}
+              label="Screen"
+              value={String(monitor)}
               onChange={(e) => {
-                const q = Number(e.target.value);
-                setQuality(q);
-                send(encodeViewer({ quality: q, refresh: true }));
+                const next = Number(e.target.value);
+                setMonitor(next);
+                send(encodeViewer({ monitor: next, refresh: true }));
               }}
             >
-              {QUALITY.map((q) => (
-                <option key={q.value} value={q.value}>
-                  {q.label}
+              {hello.monitors.map((x, i) => (
+                <option key={x.id} value={i}>
+                  {x.primary ? "Main screen" : `Screen ${i + 1}`} ({x.w}x{x.h}
+                  {scaleText(x)})
                 </option>
               ))}
             </SelectField>
-            {status === "closed" && <Button onClick={() => setAttempt((n) => n + 1)}>Reconnect</Button>}
-            <Button variant="secondary" onClick={onClose}>
-              Close
-            </Button>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" disabled={!clipOk || !live} onClick={pull} title="Copy the text on the user's clipboard to yours">
-            Copy from the computer
-          </Button>
-          <Button variant="secondary" disabled={!clipOk || !live} onClick={() => void push()} title="Put the text on your clipboard on the user's clipboard">
-            Paste to the computer
-          </Button>
-          <Button variant="secondary" disabled={!filesOk || !live} onClick={() => fileInput.current?.click()} title="Send files to the user's Downloads folder">
-            Send a file
-          </Button>
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            hidden
-            aria-label="Choose files to send"
-            onChange={(e) => {
-              const files = Array.from(e.target.files ?? []);
-              e.target.value = "";
-              void (async () => {
-                for (const f of files) await sendFile(f);
-              })();
-            }}
-          />
-          {canSwitch && (
-            <Button
-              variant="secondary"
-              title="End the Direct engine and continue this session with MeshAgent"
-              onClick={() => {
-                setSwitching(true);
-                send(encodeViewer({ switch: "meshagent" }));
-              }}
-            >
-              Try MeshAgent
-            </Button>
           )}
-          {hello && !clipOk && !paused && <span className="text-xs text-muted">{hello.clipboard ? "The user has switched the clipboard off." : "Clipboard is not available on this computer."}</span>}
-          {hello && !filesOk && !paused && <span className="text-xs text-muted">{hello.files ? "The user has switched files off." : "Files are not available on this computer."}</span>}
-          {switching && <span className="text-xs text-muted">Switching to MeshAgent…</span>}
-        </div>
-        {notice && (
-          <p className="text-xs text-muted" role="status">
-            {notice}
-          </p>
-        )}
-        {pulled !== null && <textarea readOnly aria-label="Text from the computer's clipboard" className="h-16 w-full rounded-md border border-line bg-surface p-2 text-xs" value={pulled} />}
-        {transfers.length > 0 && (
-          <ul className="space-y-1 text-xs" aria-label="Files sent">
-            {transfers.map((t) => (
-              <li key={t.id}>
-                <span className="font-medium">{t.name}</span>: {transferText(t)}
-              </li>
+          <SelectField label="Size" value={fit ? "fit" : "full"} onChange={(e) => setFit(e.target.value === "fit")}>
+            <option value="fit">Fit to the window</option>
+            <option value="full">Full size (1:1)</option>
+          </SelectField>
+          <SelectField
+            label="Quality"
+            value={String(quality)}
+            onChange={(e) => {
+              const q = Number(e.target.value);
+              setQuality(q);
+              send(encodeViewer({ quality: q, refresh: true }));
+            }}
+          >
+            {QUALITY.map((q) => (
+              <option key={q.value} value={q.value}>
+                {q.label}
+              </option>
             ))}
-          </ul>
-        )}
-        {paused && (
-          <p role="alert" className="rounded-md border border-line bg-surface px-3 py-2">
-            The user paused the session. Nothing is shared and no input is taken until they resume it.
-          </p>
-        )}
-        {control?.secure && (
-          <p role="alert" className="rounded-md border border-line bg-surface px-3 py-2">
-            Windows is showing a security prompt or the lock screen. You cannot see or control it. Ask the user to click it.
-          </p>
-        )}
-        <div className={fit ? "" : "max-h-[75vh] overflow-auto rounded-md border border-line"}>
-          <canvas
-            ref={canvas}
-            tabIndex={0}
-            aria-label="The computer's screen. Click it to control the computer with your mouse and keyboard."
-            className={
-              fit
-                ? "max-h-[75vh] w-full rounded-md border border-line bg-black object-contain outline-none focus:ring-2 focus:ring-accent"
-                : "bg-black outline-none focus:ring-2 focus:ring-accent"
-            }
-            style={{
-              aspectRatio: m ? `${m.w} / ${m.h}` : "16 / 9",
-              cursor: !live || paused ? "not-allowed" : cursor,
-              // Full size: one picture pixel to one screen pixel, whatever the browser's own scaling.
-              ...(fit || !m ? {} : { width: `${m.w / (window.devicePixelRatio || 1)}px` }),
-            }}
-            onMouseMove={(e) => pointer("mv", e)}
-            onMouseDown={(e) => {
-              e.currentTarget.focus();
-              pointer("md", e);
-            }}
-            onMouseUp={(e) => pointer("mu", e)}
-            onContextMenu={(e) => e.preventDefault()}
-            onWheel={wheel}
-            onKeyDown={(e) => key("kd", e)}
-            onKeyUp={(e) => key("ku", e)}
-          />
+          </SelectField>
         </div>
-        <p className="text-xs text-muted">Windows security prompts and the lock screen cannot be seen or controlled in a Quick Assist session; the user clicks those. The user can pause the session or switch the clipboard and files off at any time from the bar on their screen.</p>
+      }
+      onReconnect={() => setAttempt((n) => n + 1)}
+      fullscreenDisabled={status === "closed"}
+      end={
+        <Button size="sm" onClick={onClose} title="End this session and close the screen">
+          End<span className="hidden sm:inline"> session</span>
+        </Button>
+      }
+      subheader={
+        <div className="shrink-0 space-y-2 border-b border-line bg-surface px-3 py-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="mr-2 text-muted" role="status">
+              {status === "connecting" && "Connecting…"}
+              {status === "waiting" && "Waiting for the computer's first picture…"}
+              {status === "live" && `Live${firstMs !== null ? `. First picture after ${(firstMs / 1000).toFixed(1)} s.` : "."}`}
+              {status === "closed" && closedWhy}
+            </p>
+            <Button variant="secondary" size="sm" disabled={!clipOk || !live} onClick={pull} title="Copy the text on the user's clipboard to yours">
+              Copy from the computer
+            </Button>
+            <Button variant="secondary" size="sm" disabled={!clipOk || !live} onClick={() => void push()} title="Put the text on your clipboard on the user's clipboard">
+              Paste to the computer
+            </Button>
+            <Button variant="secondary" size="sm" disabled={!filesOk || !live} onClick={() => fileInput.current?.click()} title="Send files to the user's Downloads folder">
+              Send a file
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              hidden
+              aria-label="Choose files to send"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                void (async () => {
+                  for (const f of files) await sendFile(f);
+                })();
+              }}
+            />
+            {canSwitch && (
+              <Button
+                variant="secondary"
+                size="sm"
+                title="End the Direct engine and continue this session with MeshAgent"
+                onClick={() => {
+                  setSwitching(true);
+                  send(encodeViewer({ switch: "meshagent" }));
+                }}
+              >
+                Try MeshAgent
+              </Button>
+            )}
+            {hello && !clipOk && !paused && <span className="text-xs text-muted">{hello.clipboard ? "The user has switched the clipboard off." : "Clipboard is not available on this computer."}</span>}
+            {hello && !filesOk && !paused && <span className="text-xs text-muted">{hello.files ? "The user has switched files off." : "Files are not available on this computer."}</span>}
+            {switching && <span className="text-xs text-muted">Switching to MeshAgent…</span>}
+          </div>
+          {notice && (
+            <p className="text-xs text-muted" role="status">
+              {notice}
+            </p>
+          )}
+          {pulled !== null && <textarea readOnly aria-label="Text from the computer's clipboard" className="h-16 w-full rounded-md border border-line bg-canvas p-2 text-xs" value={pulled} />}
+          {transfers.length > 0 && (
+            <ul className="space-y-1 text-xs" aria-label="Files sent">
+              {transfers.map((t) => (
+                <li key={t.id}>
+                  <span className="font-medium">{t.name}</span>: {transferText(t)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      }
+    >
+      {(paused || control?.secure) && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 p-3">
+          {paused && (
+            <p role="alert" className="pointer-events-auto max-w-md rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg shadow-lg">
+              The user paused the session. Nothing is shared and no input is taken until they resume it.
+            </p>
+          )}
+          {control?.secure && (
+            <p role="alert" className="pointer-events-auto max-w-md rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg shadow-lg">
+              Windows is showing a security prompt or the lock screen. You cannot see or control it. Ask the user to click it.
+            </p>
+          )}
+        </div>
+      )}
+      <div className={fit ? "absolute inset-0 flex items-center justify-center p-2" : "absolute inset-0 overflow-auto p-2"}>
+        <canvas
+          ref={canvas}
+          tabIndex={0}
+          aria-label="The computer's screen. Click it to control the computer with your mouse and keyboard."
+          className={
+            fit
+              ? "max-h-full max-w-full rounded-md bg-black object-contain outline-none focus:ring-2 focus:ring-accent"
+              : "rounded-md bg-black outline-none focus:ring-2 focus:ring-accent"
+          }
+          style={{
+            aspectRatio: m ? `${m.w} / ${m.h}` : "16 / 9",
+            cursor: !live || paused ? "not-allowed" : cursor,
+            // Full size: one picture pixel to one screen pixel, whatever the browser's own scaling.
+            ...(fit || !m ? {} : { width: `${m.w / (window.devicePixelRatio || 1)}px` }),
+          }}
+          onMouseMove={(e) => pointer("mv", e)}
+          onMouseDown={(e) => {
+            e.currentTarget.focus();
+            pointer("md", e);
+          }}
+          onMouseUp={(e) => pointer("mu", e)}
+          onContextMenu={(e) => e.preventDefault()}
+          onWheel={wheel}
+          onKeyDown={(e) => key("kd", e)}
+          onKeyUp={(e) => key("ku", e)}
+        />
       </div>
-    </Dialog>
+    </RemoteWindowShell>
   );
 }

@@ -77,6 +77,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/organizations/{id}/quickassist/engine", a.getOrgEngine)
 	r("PUT /api/v1/organizations/{id}/quickassist/engine", a.putOrgEngine)
 	r("POST /api/v1/quickassist/sessions/{id}/accept", a.accept)
+	r("POST /api/v1/quickassist/sessions/{id}/issue-code", a.issueCode)
 	r("POST /api/v1/quickassist/sessions/{id}/decline", a.decline)
 	r("POST /api/v1/quickassist/sessions/{id}/end", a.end)
 	r("POST /api/v1/quickassist/sessions/{id}/takeover", a.takeover)
@@ -85,6 +86,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/quickassist/sessions/{id}/install", a.install)
 	r("GET /api/v1/support-portal/settings", a.getPortal)
 	r("PUT /api/v1/support-portal/settings", a.putPortal)
+	r("GET /api/v1/quickassist/session-options", a.getSessionOptions)
+	r("PUT /api/v1/quickassist/session-options", a.putSessionOptions)
 
 	// The Instant Support portal (ADR-0144): a standing public landing page and
 	// its one-step "start" that hands out the same runner Quick Assist serves.
@@ -365,6 +368,47 @@ func (a *API) simple(f func(r *http.Request, id uuid.UUID) error) httpapi.Handle
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
+}
+
+// issueCode takes a tech-issued-code session (ADR-0145): the server mints the
+// six-digit code, records this technician, and returns it once so the console
+// can read it to the caller, who types it into the runner.
+func (a *API) issueCode(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	x, code, err := a.svc.IssueCode(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, struct {
+		*quickassist.Session
+		Code string `json:"code"`
+	}{Session: x, Code: code})
+	return nil
+}
+
+func (a *API) getSessionOptions(w http.ResponseWriter, r *http.Request) error {
+	o, err := a.svc.GetSessionOptions(r.Context(), httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, o)
+	return nil
+}
+
+func (a *API) putSessionOptions(w http.ResponseWriter, r *http.Request) error {
+	var in quickassist.SessionOptionsPatch
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	o, err := a.svc.SetSessionOptions(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, o)
+	return nil
 }
 
 func (a *API) decline(w http.ResponseWriter, r *http.Request) error {
@@ -755,7 +799,7 @@ legend{font-size:.8rem;font-weight:600;color:#5b6678;text-transform:uppercase;le
 <div class="wrap">
 {{if .OK}}<div class="card">
   <div class="brand">
-    {{if .HasLogo}}<img src="/support/logo" alt="{{.Brand}}">{{else}}<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="3" width="20" height="14" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M8 21h8M12 17v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M7 8h4M7 11h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".5"/></svg><span>{{.Brand}}</span>{{end}}
+    {{if .HasLogo}}<img src="/support/logo" alt="{{.Brand}}">{{else}}<svg viewBox="62 62 388 388" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="EasyRMM"><defs><linearGradient id="aqua" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#35f2ed"/><stop offset="1" stop-color="#00a9d6"/></linearGradient><linearGradient id="green" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b4ff43"/><stop offset="1" stop-color="#00c985"/></linearGradient></defs><circle cx="256" cy="256" r="185" fill="#102b39" stroke="#1c5667" stroke-width="18"/><rect x="146" y="150" width="220" height="148" rx="18" fill="#0c2230" stroke="url(#aqua)" stroke-width="22"/><path d="M170 232 H212 L234 190 L262 276 L286 214 L302 232 H342" fill="none" stroke="url(#green)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><path d="M238 306 h36 v30 h-36z" fill="url(#aqua)"/><rect x="190" y="334" width="132" height="22" rx="11" fill="url(#aqua)"/></svg><span>{{.Brand}}</span>{{end}}
   </div>
   <h1>{{.Headline}}</h1>
   {{if .Message}}<p class="sub">{{.Message}}</p>{{end}}
@@ -763,10 +807,8 @@ legend{font-size:.8rem;font-weight:600;color:#5b6678;text-transform:uppercase;le
   <form method="POST" action="/support/start">
     <fieldset>
       <legend>Tell us who you are</legend>
-      <label>Your name<input name="name" maxlength="120" autocomplete="name" required></label>
-      <label>Company<input name="company" maxlength="120" autocomplete="organization"></label>
-      <label>Phone<input name="phone" maxlength="40" inputmode="tel" autocomplete="tel"></label>
-      <label>What do you need help with?<textarea name="issue" maxlength="1000" rows="3"></textarea></label>
+      <label>First name<input name="first" maxlength="120" autocomplete="given-name" required></label>
+      <label>Last name<input name="last" maxlength="120" autocomplete="family-name" required></label>
     </fieldset>
     <p class="info">Choose your system. A small program downloads; run it, click <strong>Allow</strong>, and read the six-digit code it shows to your technician. It installs nothing and removes itself when the session ends.</p>
     <div class="btns">
@@ -810,7 +852,7 @@ func (a *API) supportPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	brand := pp.BrandTitle
 	if brand == "" {
-		brand = "your IT provider"
+		brand = "EasyRMM"
 	}
 	headline := pp.Headline
 	if headline == "" {
@@ -857,10 +899,8 @@ func (a *API) supportStart(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.ErrNotFound
 	}
 	trailer, err := a.svc.StartPortalSession(r.Context(), httpapi.ClientIP(r), quickassist.PortalIntake{
-		Name:    r.PostFormValue("name"),
-		Company: r.PostFormValue("company"),
-		Phone:   r.PostFormValue("phone"),
-		Issue:   r.PostFormValue("issue"),
+		First: r.PostFormValue("first"),
+		Last:  r.PostFormValue("last"),
 	})
 	switch {
 	case errors.Is(err, quickassist.ErrRateLimited), errors.Is(err, quickassist.ErrThrottled):

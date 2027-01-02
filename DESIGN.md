@@ -113,6 +113,24 @@ typography:
     fontSize: "0.75rem"
     fontWeight: 400
     lineHeight: 1.333
+  # Wallpaper-preview faces (ADR-0142): the agent's own Go fonts, served
+  # same-origin from /api/v1/wallpaper/fonts so the session-wallpaper editor
+  # lays text out exactly as the device draws it. Not for UI text.
+  wallpaper-sans:
+    fontFamily: "'EasyRMM Go Sans', ui-sans-serif, system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.333
+  wallpaper-bold:
+    fontFamily: "'EasyRMM Go Bold', ui-sans-serif, system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 700
+    lineHeight: 1.333
+  wallpaper-mono:
+    fontFamily: "'EasyRMM Go Mono', ui-monospace, monospace"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.333
 rounded:
   sm: "4px"
   md: "6px"
@@ -287,7 +305,9 @@ One restrained blue accent over cool slate neutrals, with four semantic status t
 **Body Font:** system UI stack (ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif)
 **Mono Font:** ui-monospace, SFMono-Regular, Cascadia Mono, Segoe UI Mono, Menlo, Consolas, monospace
 
-**Character:** The native UI face of the operator's own OS, set small and dense. No web fonts (the strict content security policy forbids loading fonts at run time).
+**Character:** The native UI face of the operator's own OS, set small and dense. No web fonts for the UI (the strict content security policy forbids loading fonts at run time).
+
+**Wallpaper-preview faces (EasyRMM addition, ADR-0142):** `EasyRMM Go Sans`, `EasyRMM Go Bold` and `EasyRMM Go Mono` are the agent's own Go fonts, loaded only by the session-wallpaper editor via same-origin `@font-face` from `/api/v1/wallpaper/fonts/*` (permitted by the font-src policy) so its preview lays text out exactly as the device renders the wallpaper. They are never used for operator UI text.
 
 ### Hierarchy
 - **Headline** (600, 20px): page title (`PageHeader` h1), truncated on one line, with a 14px muted subtitle and an optional 12px breadcrumb above.

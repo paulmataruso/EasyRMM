@@ -73,6 +73,11 @@ type View struct {
 	Message string
 	Logo    image.Image
 	Buttons []Button
+	// Theme is the window's color scheme (ADR-0145): "dark" (the default) or
+	// "light". Accent, when set, is a "#rrggbb" color that replaces the
+	// built-in accent (the code, the primary button hint).
+	Theme  string
+	Accent string
 	// Input, when not empty, is the label of a text box.
 	Input string
 	// TopMost asks the window to sit above others (questions only).
@@ -114,7 +119,7 @@ type Machine struct {
 // New is a machine showing the default splash.
 func New() *Machine {
 	m := &Machine{end: make(chan struct{}), closed: make(chan struct{})}
-	m.view = View{Step: StepStarting, Heading: headings[StepStarting], Title: DefaultTitle, Message: DefaultMessage, Logo: DefaultLogo()}
+	m.view = View{Step: StepStarting, Heading: headings[StepStarting], Title: DefaultTitle, Message: DefaultMessage, Logo: DefaultLogo(), Theme: "dark"}
 	return m
 }
 
@@ -173,6 +178,19 @@ func (m *Machine) Set(s Step, detail string) {
 
 // SetCode shows the session code.
 func (m *Machine) SetCode(code string) { m.change(func(v *View) { v.Code = code }) }
+
+// SetTheme sets the window's color scheme and accent (ADR-0145). An empty
+// theme keeps the default (dark); an empty accent keeps the built-in one.
+func (m *Machine) SetTheme(theme, accent string) {
+	m.change(func(v *View) {
+		if t := strings.TrimSpace(theme); t != "" {
+			v.Theme = t
+		}
+		if a := strings.TrimSpace(accent); a != "" {
+			v.Accent = a
+		}
+	})
+}
 
 // Notice shows one short line under the detail (a warning, a fallback, a
 // failure that does not end the session). An empty notice clears it.
@@ -297,6 +315,88 @@ func (m *Machine) Linger(d time.Duration) {
 	case <-m.closed:
 	case <-time.After(d):
 	}
+}
+
+// Palette is the window's colors for a theme (ADR-0145). It is computed here,
+// without any window code, so it can be tested on any platform.
+type Palette struct {
+	Bg      color.NRGBA // the window background
+	Surface color.NRGBA // the logo tile behind a transparent logo
+	Text    color.NRGBA // the title and headings
+	Subtext color.NRGBA // the message and secondary text
+	Divider color.NRGBA // the rule under the header
+	Accent  color.NRGBA // the session code and primary emphasis
+	Notice  color.NRGBA // the warning line
+}
+
+// PaletteFor returns the colors for a theme ("light" or, by default, "dark").
+// A non-empty accent that parses as #rgb or #rrggbb replaces the accent.
+func PaletteFor(theme, accent string) Palette {
+	p := Palette{ // dark (the default): the EasyRMM console's dark surfaces
+		Bg:      color.NRGBA{0x0b, 0x0f, 0x17, 0xff},
+		Surface: color.NRGBA{0x12, 0x18, 0x24, 0xff},
+		Text:    color.NRGBA{0xe6, 0xeb, 0xf2, 0xff},
+		Subtext: color.NRGBA{0x9a, 0xa6, 0xb8, 0xff},
+		Divider: color.NRGBA{0x24, 0x30, 0x44, 0xff},
+		Accent:  color.NRGBA{0x4f, 0x8c, 0xff, 0xff},
+		Notice:  color.NRGBA{0xfb, 0xbf, 0x24, 0xff},
+	}
+	if strings.EqualFold(strings.TrimSpace(theme), "light") {
+		p = Palette{
+			Bg:      color.NRGBA{0xff, 0xff, 0xff, 0xff},
+			Surface: color.NRGBA{0xff, 0xff, 0xff, 0xff},
+			Text:    color.NRGBA{0x11, 0x18, 0x27, 0xff},
+			Subtext: color.NRGBA{0x4b, 0x55, 0x63, 0xff},
+			Divider: color.NRGBA{0xe5, 0xe7, 0xeb, 0xff},
+			Accent:  color.NRGBA{0x25, 0x63, 0xeb, 0xff},
+			Notice:  color.NRGBA{0xb4, 0x53, 0x09, 0xff},
+		}
+	}
+	if c, ok := parseHexColor(accent); ok {
+		p.Accent = c
+	}
+	return p
+}
+
+// parseHexColor reads #rgb or #rrggbb; ok is false for anything else.
+func parseHexColor(s string) (color.NRGBA, bool) {
+	s = strings.TrimSpace(s)
+	if len(s) == 0 || s[0] != '#' {
+		return color.NRGBA{}, false
+	}
+	h := s[1:]
+	hex := func(b byte) (byte, bool) {
+		switch {
+		case b >= '0' && b <= '9':
+			return b - '0', true
+		case b >= 'a' && b <= 'f':
+			return b - 'a' + 10, true
+		case b >= 'A' && b <= 'F':
+			return b - 'A' + 10, true
+		}
+		return 0, false
+	}
+	switch len(h) {
+	case 3:
+		r, rok := hex(h[0])
+		g, gok := hex(h[1])
+		b, bok := hex(h[2])
+		if rok && gok && bok {
+			return color.NRGBA{r * 17, g * 17, b * 17, 0xff}, true
+		}
+	case 6:
+		var v [3]byte
+		for i := range 3 {
+			hi, hok := hex(h[i*2])
+			lo, lok := hex(h[i*2+1])
+			if !hok || !lok {
+				return color.NRGBA{}, false
+			}
+			v[i] = hi<<4 | lo
+		}
+		return color.NRGBA{v[0], v[1], v[2], 0xff}, true
+	}
+	return color.NRGBA{}, false
 }
 
 // DefaultLogo is the EasyRMM mark: a rounded blue square with a white E,

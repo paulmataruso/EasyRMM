@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,6 +31,8 @@ type QuickAssist interface {
 	Converted(ctx context.Context, device uuid.UUID, ip netip.Addr) error
 	RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr, reason string, rep *quickassist.Cleanup) error
 	RunnerBranding(ctx context.Context) (quickassist.RunnerBranding, error)
+	RunnerConfig(ctx context.Context) (quickassist.RunnerConfig, error)
+	SubmitCode(ctx context.Context, device uuid.UUID, code string) error
 }
 
 // WithQuickAssist serves the Quick Assist runner's routes from q.
@@ -45,6 +48,8 @@ func (a *API) registerQuickAssist(mux *http.ServeMux) {
 	mux.Handle("POST "+qaticket.PathEnroll, httpapi.Handle(a.qaEnroll))
 	mux.Handle("POST "+qaticket.PathStatus, httpapi.Handle(a.signed(a.qaStatus)))
 	mux.Handle("POST "+qaticket.PathBranding, httpapi.Handle(a.signed(a.qaBranding)))
+	mux.Handle("POST "+qaticket.PathConfig, httpapi.Handle(a.qaConfig))
+	mux.Handle("POST "+qaticket.PathSubmitCode, httpapi.Handle(a.signed(a.qaSubmitCode)))
 	mux.Handle("POST "+qaticket.PathEnd, httpapi.Handle(a.signed(a.qaEnd)))
 	mux.Handle("POST "+qaticket.PathMesh, httpapi.Handle(a.signed(a.qaMesh)))
 	mux.Handle("POST "+qaticket.PathEngine, httpapi.Handle(a.signed(a.qaEngine)))
@@ -112,6 +117,39 @@ func (a *API) qaBranding(w http.ResponseWriter, r *http.Request, _ *agents.Devic
 		return mapQA(err)
 	}
 	httpapi.WriteJSON(w, http.StatusOK, b)
+	return nil
+}
+
+// qaConfig is the small session configuration a runner reads before consent
+// (ADR-0145). It is unsigned: it holds nothing secret, like the landing page.
+func (a *API) qaConfig(w http.ResponseWriter, r *http.Request) error {
+	cfg, err := a.qa.RunnerConfig(r.Context())
+	if err != nil {
+		return mapQA(err)
+	}
+	httpapi.WriteJSON(w, http.StatusOK, cfg)
+	return nil
+}
+
+// qaSubmitCode is the caller typing the code the technician read to them, in
+// the tech-issued-code mode (ADR-0145). It is signed by the session's key.
+func (a *API) qaSubmitCode(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if err := decode(r, body, &in); err != nil {
+		return err
+	}
+	err := a.qa.SubmitCode(r.Context(), d.ID, in.Code)
+	var wrong *quickassist.ErrWrongCode
+	if errors.As(err, &wrong) {
+		return &httpapi.Error{Status: http.StatusUnprocessableEntity, Code: "wrong_code",
+			Message: "That is not the code your technician gave you. Tries left: " + strconv.Itoa(wrong.Left) + "."}
+	}
+	if err != nil {
+		return mapQA(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 

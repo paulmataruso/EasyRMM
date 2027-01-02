@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -111,6 +112,11 @@ func Run(ctx context.Context, conn Conn, cap Capturer, inj Injector, o Options) 
 	var sent *qadirect.Control
 	var lastShape string
 	filled := make([]bool, len(mons))
+	// The screen's resolution (or the set of screens) can change mid-session.
+	// It is re-checked about once a second; on a change the capture is rebuilt
+	// and a fresh Hello is sent so the viewer resizes to match (ADR-0145).
+	checkEvery := max(1, int(time.Second/every))
+	ticks := 0
 	defer func() {
 		cancel()
 		<-rdDone
@@ -126,6 +132,28 @@ func Run(ctx context.Context, conn Conn, cap Capturer, inj Injector, o Options) 
 		case err := <-readErr:
 			return err
 		case <-tickr.C:
+		}
+		ticks++
+		if ticks%checkEvery == 0 {
+			if nm, merr := cap.Monitors(); merr == nil && !slices.Equal(mons, nm) {
+				mons = nm
+				rd.setMonitors(nm)
+				tilers = make([]*Tiler, len(mons))
+				imgs = make([]*Image, len(mons))
+				for i, m := range mons {
+					tilers[i], imgs[i] = NewTiler(int(st.quality.Load())), NewImage(m.W, m.H)
+				}
+				filled = make([]bool, len(mons))
+				if int(st.monitor.Load()) >= len(mons) {
+					st.monitor.Store(-1)
+				}
+				sent, lastShape = nil, ""
+				st.refresh.Store(true)
+				hb, _ := json.Marshal(qadirect.Hello{Version: 1, Monitors: mons, Input: inj != nil, Clipboard: caps.Clipboard, Files: caps.Files, Engines: o.Engines})
+				if err := conn.Write(ctx, websocket.MessageBinary, append([]byte{qadirect.TypeHello}, hb...)); err != nil {
+					return err
+				}
+			}
 		}
 		// The border is on while a viewer is attached, whatever the user's
 		// pause says, so the user can always see and resume.
@@ -235,11 +263,30 @@ type reader struct {
 	conn  Conn
 	st    *state
 	inj   Injector
+	mu    sync.RWMutex // guards mons, which changes when the screen's resolution does
 	mons  []qadirect.Monitor
 	ctl   *Controls
 	o     Options
 	meter *qadirect.Meter
 	files map[uint32]PendingFile
+}
+
+// monitor returns the monitor at i, or ok=false when i is out of range; the
+// read is locked because the capture loop replaces mons on a resolution change.
+func (r *reader) monitor(i int) (qadirect.Monitor, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if i < 0 || i >= len(r.mons) {
+		return qadirect.Monitor{}, false
+	}
+	return r.mons[i], true
+}
+
+// setMonitors replaces the screens the reader maps input against.
+func (r *reader) setMonitors(m []qadirect.Monitor) {
+	r.mu.Lock()
+	r.mons = m
+	r.mu.Unlock()
 }
 
 func (r *reader) send(ctx context.Context, typ byte, v any) error {
@@ -266,10 +313,14 @@ func (r *reader) loop(ctx context.Context) error {
 		case qadirect.TypeInput:
 			var in qadirect.Input
 			// Nothing is injected while the user has paused or nobody views.
-			if r.inj == nil || r.ctl.Paused() || r.st.gone.Load() || json.Unmarshal(msg[1:], &in) != nil || in.Monitor < 0 || in.Monitor >= len(r.mons) {
+			if r.inj == nil || r.ctl.Paused() || r.st.gone.Load() || json.Unmarshal(msg[1:], &in) != nil {
 				continue
 			}
-			_ = r.inj.Inject(in, r.mons[in.Monitor])
+			m, ok := r.monitor(in.Monitor)
+			if !ok {
+				continue
+			}
+			_ = r.inj.Inject(in, m)
 		case qadirect.TypeClipSet:
 			// The user's clipboard is written only while the user allows it.
 			if r.o.Clip != nil && r.ctl.Clipboard() && !r.st.gone.Load() && len(msg) <= qadirect.MaxClip+1 {
@@ -292,9 +343,11 @@ func (r *reader) viewer(ctx context.Context, body []byte) error {
 	if v.Quality != 0 {
 		r.st.quality.Store(clampQ32(v.Quality))
 	}
-	if v.Monitor != nil && *v.Monitor >= 0 && *v.Monitor < len(r.mons) && int32(*v.Monitor) != r.st.monitor.Load() { //nolint:gosec // bounded by the number of screens
-		r.st.monitor.Store(int32(*v.Monitor)) //nolint:gosec // bounded by the number of screens
-		r.st.refresh.Store(true)
+	if v.Monitor != nil {
+		if _, ok := r.monitor(*v.Monitor); ok && int32(*v.Monitor) != r.st.monitor.Load() { //nolint:gosec // bounded by the number of screens
+			r.st.monitor.Store(int32(*v.Monitor)) //nolint:gosec // bounded by the number of screens
+			r.st.refresh.Store(true)
+		}
 	}
 	if v.Pause {
 		r.st.gone.Store(true)

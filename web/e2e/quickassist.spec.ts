@@ -1,6 +1,7 @@
 // ADR-0080: Quick Assist, in the browser, against the real server and the real agent. The console makes a one-time
-// link; the program the link serves is the real agent, run here as the user would run it: it shows a code and asks,
-// the technician accepts in the console by typing the code, the computer is listed as active, and ending the session
+// link; the program the link serves is the real agent, run here as the user would run it: it asks, and only once the
+// user allows does it show a code (ADR-0145); the technician accepts in the console by typing the code, the computer
+// is listed as active, and ending the session
 // from the console makes the program remove its folder and report that it did. Runs after console.spec.ts, which
 // leaves the signed-in administrator behind.
 
@@ -61,9 +62,12 @@ test("a link, the real program, acceptance by the code, the active list, and a v
   let out = "";
   proc.stdout.on("data", (b: Buffer) => (out += b.toString()));
   const exited = new Promise<number | null>((r) => proc.on("exit", (c) => r(c)));
+  // The code is shown only after the user allows (ADR-0145: the mode is not known
+  // until after consent), so wait for the consent screen, allow, then read the code.
+  await expect.poll(() => /EasyRMM remote support/.test(out), { timeout: 30_000 }).toBe(true);
+  proc.stdin.write("YES\n");
   await expect.poll(() => /Your session code: (\d{6})/.test(out), { timeout: 30_000 }).toBe(true);
   const code = /Your session code: (\d{6})/.exec(out)?.[1] ?? "";
-  proc.stdin.write("YES\n");
 
   // The technician sees the request, and the code is nowhere on the page.
   await page.goto("/quickassist");

@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/user"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -72,7 +75,7 @@ func (e *directEngine) Start(ctx context.Context, env *Env) (Ready, error) {
 	if c, ok := inj.(io.Closer); ok {
 		e.closers = append(e.closers, c)
 	}
-	opts := direct.Options{Who: who(env), Overlay: x.Overlay, Cursor: x.Cursor, Clip: x.Clip, Files: x.Files, OnFirstFrame: func() {
+	opts := direct.Options{Who: resolveBanner(env), Overlay: x.Overlay, Cursor: x.Cursor, Clip: x.Clip, Files: x.Files, OnFirstFrame: func() {
 		shown = true
 		steps.DirectFirstFrameMs = since()
 		_ = env.Client.QAEngine(rctx, steps)
@@ -155,6 +158,45 @@ func who(env *Env) string {
 		return env.Res.Organization + " support"
 	}
 	return "Remote support"
+}
+
+// resolveBanner fills the overlay bar's template (ADR-0145). An empty template
+// (or a fetch that failed) uses the default. The variables the runner can fill
+// are %technician%/%company%/%organization% (the support organization),
+// %user%/%username% (the signed-in user) and %computer%/%hostname%. An unknown
+// %name% is left as it is, so a stray percent sign is never mangled.
+func resolveBanner(env *Env) string {
+	tmpl := strings.TrimSpace(env.Banner)
+	if tmpl == "" {
+		tmpl = "%technician% is controlling this computer"
+	}
+	org := who(env)
+	company := "your IT provider"
+	if env.Res != nil && env.Res.Organization != "" {
+		company = env.Res.Organization
+	}
+	or := func(a, b string) string {
+		if strings.TrimSpace(a) != "" {
+			return a
+		}
+		return b
+	}
+	host, _ := os.Hostname()
+	un := ""
+	if u, err := user.Current(); err == nil {
+		un = or(u.Username, u.Name)
+	}
+	rep := strings.NewReplacer(
+		"%technician%", org,
+		"%company%", company,
+		"%organization%", company,
+		"%user%", or(un, "this user"),
+		"%username%", or(un, "this user"),
+		"%computer%", or(host, "this computer"),
+		"%hostname%", or(host, "this computer"),
+	)
+	out := strings.TrimSpace(rep.Replace(tmpl))
+	return or(out, org)
 }
 
 // closer makes a function an io.Closer.

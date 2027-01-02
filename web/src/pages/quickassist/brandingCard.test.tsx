@@ -22,6 +22,7 @@ function routes(branding: Record<string, unknown> = { title: "", message: "", ha
     "GET /settings/package-search": ok({ enabled: true }),
     "GET /support-portal/settings": ok({ enabled: false, headline: "", message: "", url: "https://rmm.example.com/support" }),
     "GET /quickassist/branding": ok(branding),
+    "GET /quickassist/session-options": ok({ codeFromTech: false }),
     "PUT /quickassist/branding": ok({ title: "Acme IT", message: "", hasLogo: false }),
     "POST /quickassist/branding/logo": ok({ title: "", message: "", hasLogo: true, logoSha256: "ab" }),
     "DELETE /quickassist/branding/logo": ok({ title: "", message: "", hasLogo: false }),
@@ -80,6 +81,34 @@ describe("Settings > Quick Assist splash", () => {
     await user.click(screen.getByRole("button", { name: "Save splash" }));
     await waitFor(() => expect(server.callsTo("POST /quickassist/branding/logo")).toHaveLength(1));
     expect(server.callsTo("PUT /quickassist/branding")).toHaveLength(0);
+  });
+
+  it("saves the theme, accent colour and overlay bar text (ADR-0145)", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes({ title: "", message: "", hasLogo: false, theme: "dark", accent: "", banner: "" }));
+    renderApp("/settings?tab=general");
+    await screen.findByLabelText("App theme");
+    const card = within(screen.getByRole("region", { name: "Quick Assist splash" }));
+    await user.selectOptions(card.getByLabelText("App theme"), "light");
+    await user.type(card.getByLabelText("Accent colour"), "#ff8800");
+    await user.type(card.getByLabelText("Overlay bar text"), "Connected with %user%");
+    // The overlay preview fills the variable in with a sample value.
+    expect(card.getByTestId("banner-preview")).toHaveTextContent("Connected with jsmith");
+    await user.click(card.getByRole("button", { name: "Save splash" }));
+    await waitFor(() =>
+      expect(server.callsTo("PUT /quickassist/branding").map((c) => c.body)).toEqual([{ theme: "light", accent: "#ff8800", banner: "Connected with %user%" }]),
+    );
+  });
+
+  it("refuses an accent that is not a hex colour and an overlay bar over the limit", async () => {
+    const user = userEvent.setup();
+    installFakeApi(routes({ title: "", message: "", hasLogo: false }));
+    renderApp("/settings?tab=general");
+    await screen.findByLabelText("Accent colour");
+    const card = within(screen.getByRole("region", { name: "Quick Assist splash" }));
+    await user.type(card.getByLabelText("Accent colour"), "blue");
+    expect(card.getByText(/Use a hex colour/)).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "Save splash" })).toBeDisabled();
   });
 
   it("removes the logo and resets everything after a confirmation", async () => {

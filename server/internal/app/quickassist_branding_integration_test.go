@@ -71,6 +71,9 @@ func TestHTTPQuickAssistBranding(t *testing.T) {
 		Message    string `json:"message"`
 		HasLogo    bool   `json:"hasLogo"`
 		LogoSHA256 string `json:"logoSha256"`
+		Theme      string `json:"theme"`
+		Accent     string `json:"accent"`
+		Banner     string `json:"banner"`
 	}
 	var b branding
 	admin.expect(http.StatusOK, "GET", base, nil, &b)
@@ -190,6 +193,25 @@ func TestHTTPQuickAssistBranding(t *testing.T) {
 		return tx.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE action = 'quickassist.branding.update'`).Scan(&n)
 	}); err != nil || n != 2 {
 		t.Fatalf("audited %d changes, want 2 (the text and the logo): %v", n, err)
+	}
+
+	// The v2 appearance (ADR-0145): the app theme, accent color and overlay-bar
+	// template, which the runner configuration carries; bad values are refused.
+	admin.expect(http.StatusOK, "PUT", base, map[string]string{"theme": "light", "accent": "#12ab34", "banner": "%technician% on %computer%"}, &b)
+	if b.Theme != "light" || b.Accent != "#12ab34" || b.Banner != "%technician% on %computer%" {
+		t.Fatalf("appearance: %+v", b)
+	}
+	for name, body := range map[string]map[string]string{
+		"bad theme":   {"theme": "purple"},
+		"bad accent":  {"accent": "red"},
+		"long banner": {"banner": strings.Repeat("x", 121)},
+	} {
+		if r := admin.do("PUT", base, body); r.status != http.StatusUnprocessableEntity {
+			t.Errorf("%s: status %d", name, r.status)
+		}
+	}
+	if rc, err := h.deps.QuickAssist.RunnerConfig(context.Background()); err != nil || rc.Theme != "light" || rc.Accent != "#12ab34" || rc.Banner != "%technician% on %computer%" {
+		t.Fatalf("runner config: %+v %v", rc, err)
 	}
 
 	// Remove the logo, then reset everything.

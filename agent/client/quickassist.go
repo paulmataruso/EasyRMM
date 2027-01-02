@@ -59,6 +59,10 @@ type QAState struct {
 	// Engine is the remote-control engine the server chose for the session
 	// ("meshagent" or "direct"); empty from an older server is MeshAgent.
 	Engine string `json:"engine"`
+	// AwaitingCode is the tech-issued-code mode (ADR-0145): a technician has
+	// issued the six-digit code, so the runner shows its input box for the
+	// caller to type it.
+	AwaitingCode bool `json:"awaitingCode"`
 }
 
 // QAOffer names what the user is asked to keep.
@@ -125,6 +129,42 @@ func (c *Client) QAStatus(ctx context.Context, wait time.Duration) (*QAState, er
 		return nil, err
 	}
 	return &out, nil
+}
+
+// QAConfig is the small session configuration the runner reads before consent
+// (ADR-0145): the window theme and accent, the overlay bar's template, and
+// whether the technician issues the six-digit code (the caller types it). It
+// is unsigned, like the public landing page; a failed fetch leaves the safe
+// defaults (dark theme, default banner, the caller showing the code).
+type QAConfig struct {
+	Theme        string `json:"theme"`
+	Accent       string `json:"accent"`
+	Banner       string `json:"banner"`
+	CodeFromTech bool   `json:"codeFromTech"`
+}
+
+// QAConfig fetches the session configuration, before consent and unsigned.
+func (c *Client) QAConfig(ctx context.Context) (*QAConfig, error) {
+	var out QAConfig
+	if err := c.call(ctx, "POST", qaticket.PathConfig, []byte("{}"), false, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// QASubmitCode sends the code the caller typed, in the tech-issued-code mode
+// (ADR-0145). It is signed by the session's key. The server answers 204 on a
+// match and a 4xx on a wrong code, which do maps to an error.
+func (c *Client) QASubmitCode(ctx context.Context, code string) error {
+	body, err := json.Marshal(map[string]string{"code": code})
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, "POST", qaticket.PathSubmitCode, body, true)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
 }
 
 // QABranding is the server-wide splash branding (ADR-0080): a title, a message

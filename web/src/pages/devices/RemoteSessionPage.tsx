@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useParams } from "react-router";
-import { ArrowLeft, KeyRound, Maximize, Minimize, MonitorOff, RotateCw, ShieldOff, ShieldQuestionMark, Unplug } from "lucide-react";
+import { ArrowLeft, KeyRound, MonitorOff, RotateCw, ShieldOff, ShieldQuestionMark, Unplug } from "lucide-react";
 import { api, ApiError, errorMessage } from "../../api/client";
 import { useApi } from "../../api/hooks";
 import type { Device, RdpCredentialList, RemoteKind, RemoteLaunch } from "../../api/types";
 import { REMOTE_KIND_NAMES } from "../../components/StatusBadges";
 import { Button, buttonClasses, cx, Dot, Spinner } from "../../components/ui";
+import { RemoteWindowShell, useFullscreen } from "../remote/RemoteWindowShell";
 import { AccountChooser } from "./AccountChooser";
 import type { Candidate } from "./modules/hyperv/credentials/accounts";
 import { allowedKinds } from "./remote";
 import { isRemoteKind } from "./platform";
 import { inSessionWindow } from "./sessionWindow";
 import { RdpCredentialsDialog, rdpCredentialsPath, type RdpChoice } from "./RdpCredentials";
+
+// The shared remote-window chrome and its fullscreen hook live in RemoteWindowShell now; re-exported here so the
+// Hyper-V console page (and anything else) keeps importing useFullscreen from its old home.
+export { useFullscreen };
 
 /** What the frame area shows for one launch attempt. */
 type Attempt = { key: string; launch?: RemoteLaunch; error?: unknown };
@@ -34,7 +39,6 @@ export function RemoteSessionPage() {
   const [popup] = useState(inSessionWindow);
   const started = useRef<string | null>(null);
   const frame = useRef<HTMLDivElement>(null);
-  const fullscreen = useFullscreen(frame);
   // RDP signs in with a saved account that applies to the device (the person's own or a shared one, from the device up through
   // its group, site and organization; ADR-0079) or with what is typed in the session. With a saved account to choose, the person
   // is asked which before each session starts (ADR-0126); with none, the session opens and its own sign-in form is the prompt.
@@ -87,76 +91,67 @@ export function RemoteSessionPage() {
   }, [d, label]);
 
   return (
-    <div className="flex h-full flex-col bg-canvas">
-      {/* One row from sm up; on phones the session-type switcher takes a second row so the name stays readable. */}
-      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-line bg-surface px-2 py-1.5 sm:h-12 sm:flex-nowrap sm:px-3 sm:py-0">
-        {!popup && (
-          <Link
-            to={`/devices/${id}`}
-            aria-label="Device details"
-            title="Device details"
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg"
-          >
-            <ArrowLeft className="size-4" aria-hidden />
-          </Link>
-        )}
-        <div className="min-w-0 flex-1 sm:max-w-xs sm:flex-initial">
-          <h1 className="flex items-center gap-1.5 truncate text-sm font-medium">
+    <>
+      <RemoteWindowShell
+        stageRef={frame}
+        leading={
+          !popup && (
+            <Link
+              to={`/devices/${id}`}
+              aria-label="Device details"
+              title="Device details"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg"
+            >
+              <ArrowLeft className="size-4" aria-hidden />
+            </Link>
+          )
+        }
+        title={
+          <>
             {d && <Dot tone={d.remoteOnline ? "ok" : "neutral"} />}
             <span className="truncate">{d?.name ?? "Device"}</span>
             <span className="sr-only">, {label}</span>
-          </h1>
-          {d && (
-            <p className="hidden truncate text-xs text-muted sm:block">
-              {d.organizationName} / {d.siteName}
-            </p>
-          )}
-        </div>
-        {d && kind && <KindSwitcher device={d} active={kind} />}
-        <div className="hidden flex-1 sm:block" />
-        {untrustedOrigin && (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<ShieldQuestionMark className="size-3.5" aria-hidden />}
-            onClick={() => setCertificateHelp((open) => !open)}
-            aria-expanded={certificateHelp}
-            aria-controls="certificate-help"
-            title="Help if the session does not load"
-          >
-            <span className="hidden md:inline">Not loading?</span>
-          </Button>
-        )}
-        {rdp && (
-          <Button size="sm" variant="ghost" icon={<KeyRound className="size-3.5" aria-hidden />} onClick={() => setManage(true)} title="Saved RDP credential for this device">
-            <span className="hidden md:inline">Saved credential</span>
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" icon={<RotateCw className="size-3.5" aria-hidden />} onClick={reconnect} disabled={!kind} title="Start this session again">
-          <span className="hidden md:inline">Reconnect</span>
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={fullscreen.active ? <Minimize className="size-3.5" aria-hidden /> : <Maximize className="size-3.5" aria-hidden />}
-          onClick={fullscreen.toggle}
-          disabled={!fullscreen.supported || !current?.launch}
-          title={fullscreen.active ? "Leave full screen (Esc)" : "Full screen"}
-        >
-          <span className="hidden md:inline">{fullscreen.active ? "Exit full screen" : "Full screen"}</span>
-        </Button>
-        {popup ? (
-          <Button size="sm" onClick={() => window.close()} title="End the session and close this window">
-            End<span className="hidden sm:inline"> session</span>
-          </Button>
-        ) : (
-          <Link to={`/devices/${id}`} className={buttonClasses("secondary", "sm")}>
-            End<span className="hidden sm:inline"> session</span>
-          </Link>
-        )}
-      </header>
-
-      <div ref={frame} className="relative min-h-0 flex-1 bg-canvas">
+          </>
+        }
+        subtitle={d ? `${d.organizationName} / ${d.siteName}` : undefined}
+        switcher={d && kind ? <KindSwitcher device={d} active={kind} /> : undefined}
+        controls={
+          <>
+            {untrustedOrigin && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<ShieldQuestionMark className="size-3.5" aria-hidden />}
+                onClick={() => setCertificateHelp((open) => !open)}
+                aria-expanded={certificateHelp}
+                aria-controls="certificate-help"
+                title="Help if the session does not load"
+              >
+                <span className="hidden md:inline">Not loading?</span>
+              </Button>
+            )}
+            {rdp && (
+              <Button size="sm" variant="ghost" icon={<KeyRound className="size-3.5" aria-hidden />} onClick={() => setManage(true)} title="Saved RDP credential for this device">
+                <span className="hidden md:inline">Saved credential</span>
+              </Button>
+            )}
+          </>
+        }
+        onReconnect={reconnect}
+        reconnectDisabled={!kind}
+        fullscreenDisabled={!current?.launch}
+        end={
+          popup ? (
+            <Button size="sm" onClick={() => window.close()} title="End the session and close this window">
+              End<span className="hidden sm:inline"> session</span>
+            </Button>
+          ) : (
+            <Link to={`/devices/${id}`} className={buttonClasses("secondary", "sm")}>
+              End<span className="hidden sm:inline"> session</span>
+            </Link>
+          )
+        }
+      >
         {untrustedOrigin && certificateHelp && (
           <CertificateHelp
             origin={untrustedOrigin}
@@ -206,7 +201,7 @@ export function RemoteSessionPage() {
             />
           </>
         ) : null}
-      </div>
+      </RemoteWindowShell>
       {rdp && (
         <RdpCredentialsDialog
           open={manage}
@@ -227,7 +222,7 @@ export function RemoteSessionPage() {
           }}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -367,20 +362,4 @@ function Problem({ icon, title, children, deviceId, popup, onRetry }: {
 
 function Centered({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cx("flex h-full items-center justify-center", className)}>{children}</div>;
-}
-
-export function useFullscreen(ref: RefObject<HTMLElement | null>) {
-  const [active, setActive] = useState(false);
-  useEffect(() => {
-    const onChange = () => setActive(document.fullscreenElement !== null && document.fullscreenElement === ref.current);
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, [ref]);
-  const supported = typeof document !== "undefined" && document.fullscreenEnabled === true;
-  const toggle = useCallback(() => {
-    // Browsers refuse full screen without a user gesture or under a restrictive policy; the button then does nothing.
-    const done = document.fullscreenElement ? document.exitFullscreen() : ref.current?.requestFullscreen();
-    done?.catch(() => undefined);
-  }, [ref]);
-  return { active, supported, toggle };
 }

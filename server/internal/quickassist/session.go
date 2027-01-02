@@ -165,12 +165,12 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var l linkRow
 		var portal bool
-		var inName, inCompany, inPhone, inIssue string
+		var inFirst, inLast string
 		err := tx.QueryRow(ctx, `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.state, l.paused, l.test, l.engine, o.name,
-				l.portal, l.intake_name, l.intake_company, l.intake_phone, l.intake_issue
+				l.portal, l.intake_first, l.intake_last
 			FROM quick_assist_links l JOIN organizations o ON o.id = l.organization_id WHERE l.id = $1 FOR UPDATE OF l`, linkID).
 			Scan(&l.ID, &l.OrganizationID, &l.SiteID, &l.Kind, &l.Name, &l.State, &l.Paused, &l.Test, &l.Engine, &l.orgName,
-				&portal, &inName, &inCompany, &inPhone, &inIssue)
+				&portal, &inFirst, &inLast)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTicket
 		}
@@ -223,9 +223,20 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO quick_assist_sessions (id, link_id, organization_id, device_id, session_code_hash, elevated, consent_at, requested_at, source_ip, expires_at, engine, engine_note)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11)`,
-			sid, l.ID, l.OrganizationID, did, codeHash(sid, req.Code), f.Elevated, now, ip.String(), now.Add(lim.MaxSessionLength()), engine, note); err != nil {
+		// In the tech-issued code mode (ADR-0145) the runner's code is ignored
+		// and no code exists until a technician issues one; otherwise the code
+		// the runner's window showed is bound to the session now.
+		cft, err := codeFromTechNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var ch []byte
+		if !cft {
+			ch = codeHash(sid, req.Code)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO quick_assist_sessions (id, link_id, organization_id, device_id, session_code_hash, code_from_tech, elevated, consent_at, requested_at, source_ip, expires_at, engine, engine_note)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12)`,
+			sid, l.ID, l.OrganizationID, did, ch, cft, f.Elevated, now, ip.String(), now.Add(lim.MaxSessionLength()), engine, note); err != nil {
 			return err
 		}
 		// A portal (Instant Support) request opens a notice, which a
@@ -237,8 +248,8 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 				VALUES ($1, 'quick_assist_request', $2, $3, $4, left($5, 200), left($6, 1000))
 				ON CONFLICT (coalesce(organization_id, '00000000-0000-0000-0000-000000000000'::uuid), kind, subject) WHERE resolved_at IS NULL DO NOTHING`,
 				l.OrganizationID, sid.String(), siteID, did,
-				"Support request from "+firstNonEmpty(inName, inCompany, "a caller"),
-				portalNoticeDetail(inCompany, inPhone, inIssue)); err != nil {
+				"Support request from "+firstNonEmpty(strings.TrimSpace(inFirst+" "+inLast), "a caller"),
+				portalNoticeDetail); err != nil {
 				return err
 			}
 		}
@@ -313,6 +324,10 @@ type RunnerState struct {
 	EndsFor       string `json:"endsFor,omitempty"`
 	// Engine is the remote-control engine the session uses (ADR-0095).
 	Engine string `json:"engine"`
+	// AwaitingCode is the tech-issued-code mode (ADR-0145): the session is
+	// waiting and a technician has issued the six-digit code, so the runner
+	// shows its input box for the caller to type what the technician read them.
+	AwaitingCode bool `json:"awaitingCode,omitempty"`
 }
 
 // The reasons a running session ends by itself, as EndsFor and end_reason say.
@@ -391,8 +406,9 @@ func (s *Service) Status(ctx context.Context, device uuid.UUID) (*RunnerState, e
 		var org uuid.UUID
 		var elevated bool
 		var epState string
-		err := tx.QueryRow(ctx, `SELECT id, state, end_reason, requested_at, expires_at, install_state, organization_id, elevated, easypatch_state, last_activity_at, engine FROM quick_assist_sessions WHERE device_id = $1 FOR UPDATE`, device).
-			Scan(&id, &out.State, &out.EndReason, &requested, &expires, &out.Install, &org, &elevated, &epState, &active, &out.Engine)
+		var cft, codeIssued bool
+		err := tx.QueryRow(ctx, `SELECT id, state, end_reason, requested_at, expires_at, install_state, organization_id, elevated, easypatch_state, last_activity_at, engine, code_from_tech, (session_code_hash IS NOT NULL) FROM quick_assist_sessions WHERE device_id = $1 FOR UPDATE`, device).
+			Scan(&id, &out.State, &out.EndReason, &requested, &expires, &out.Install, &org, &elevated, &epState, &active, &out.Engine, &cft, &codeIssued)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.NotFound()
 		}
@@ -412,6 +428,7 @@ func (s *Service) Status(ctx context.Context, device uuid.UUID) (*RunnerState, e
 			out.State, out.EndReason = SessionEnded, EndIdle
 			changed = true
 		default:
+			out.AwaitingCode = out.State == SessionRequested && cft && codeIssued
 			if out.State == SessionActive {
 				out.EndsInSeconds, out.EndsFor = int(expires.Sub(now).Seconds()), EndMaxLength
 				if left := int(active.Add(lim.Idle()).Sub(now).Seconds()); left < out.EndsInSeconds {
@@ -573,23 +590,29 @@ type Session struct {
 	// Requester is the caller's self-reported identity for a session that began
 	// at the Instant Support portal (ADR-0144); nil for an ordinary session.
 	Requester *Requester `json:"requester,omitempty"`
+	// CodeFromTech is the tech-issued code mode (ADR-0145): the technician
+	// reads the six-digit code to the caller, who types it, instead of the
+	// other way round. It is the session's snapshot, taken at enrolment. While
+	// such a session is still requested and a technician has claimed it
+	// (AcceptedBy is set), the console is showing that technician the code and
+	// waiting for the caller to type it.
+	CodeFromTech bool `json:"codeFromTech"`
 }
 
-// Requester is who a break-fix caller said they are, from the portal's form.
+// Requester is who a break-fix caller said they are, from the portal's form
+// (ADR-0145): a first and last name.
 type Requester struct {
-	Name    string `json:"name"`
-	Company string `json:"company"`
-	Phone   string `json:"phone"`
-	Issue   string `json:"issue"`
+	First string `json:"first"`
+	Last  string `json:"last"`
 }
 
 // requesterFrom builds the identity of a portal session; it is nil for a link
 // that did not come from the portal.
-func requesterFrom(portal bool, name, company, phone, issue string) *Requester {
+func requesterFrom(portal bool, first, last string) *Requester {
 	if !portal {
 		return nil
 	}
-	return &Requester{Name: name, Company: company, Phone: phone, Issue: issue}
+	return &Requester{First: first, Last: last}
 }
 
 // The steps of a session's start. Allowed is the user's click on Allow,
@@ -619,7 +642,7 @@ const (
 const sessionCols = `s.id, s.link_id, l.name, s.organization_id, s.device_id, coalesce(d.name, ''), coalesce(d.platform, ''), s.state, s.elevated, l.test,
 	s.requested_at, s.accepted_by, s.accepted_at, s.ended_at, s.end_reason, s.last_seen_at, s.cleanup, s.source_ip, s.expires_at, s.extended, s.last_activity_at, s.step_times, s.engine, s.engine_note,
 	coalesce(s.state = 'active' AND d.mesh_node_id IS NOT NULL AND NOT d.remote_online AND jsonb_exists(s.step_times, 'nodeOnline'), false),
-	l.portal, l.intake_name, l.intake_company, l.intake_phone, l.intake_issue`
+	l.portal, l.intake_first, l.intake_last, s.code_from_tech`
 
 // withSteps fills a session's Steps from its stored times and its columns.
 func (x *Session) withSteps(raw []byte) {
@@ -641,13 +664,13 @@ func (s *Service) scanSession(row pgx.Row) (*Session, error) {
 	var x Session
 	var steps []byte
 	var portal bool
-	var inName, inCompany, inPhone, inIssue string
+	var inFirst, inLast string
 	if err := row.Scan(&x.ID, &x.LinkID, &x.LinkName, &x.Organization, &x.DeviceID, &x.DeviceName, &x.Platform, &x.State, &x.Elevated, &x.Test,
 		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.Engine, &x.EngineNote, &x.MeshDisconnected,
-		&portal, &inName, &inCompany, &inPhone, &inIssue); err != nil {
+		&portal, &inFirst, &inLast, &x.CodeFromTech); err != nil {
 		return nil, err
 	}
-	x.Requester = requesterFrom(portal, inName, inCompany, inPhone, inIssue)
+	x.Requester = requesterFrom(portal, inFirst, inLast)
 	x.withSteps(steps)
 	x.Disconnected = (x.State == SessionActive || x.State == SessionRequested) && s.now().Sub(x.LastSeenAt) > 3*time.Duration(HeartbeatSeconds)*time.Second
 	return &x, nil
@@ -757,16 +780,16 @@ func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, c access.Caller, i
 	var x Session
 	var steps []byte
 	var portal bool
-	var inName, inCompany, inPhone, inIssue string
+	var inFirst, inLast string
 	if err := row.Scan(&x.ID, &x.LinkID, &x.LinkName, &x.Organization, &x.DeviceID, &x.DeviceName, &x.Platform, &x.State, &x.Elevated, &x.Test,
 		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.Engine, &x.EngineNote, &x.MeshDisconnected,
-		&portal, &inName, &inCompany, &inPhone, &inIssue, &hash); err != nil {
+		&portal, &inFirst, &inLast, &x.CodeFromTech, &hash); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, apperr.NotFound()
 		}
 		return nil, nil, err
 	}
-	x.Requester = requesterFrom(portal, inName, inCompany, inPhone, inIssue)
+	x.Requester = requesterFrom(portal, inFirst, inLast)
 	x.withSteps(steps)
 	if !mayAct(c, &x, rbac.PermQAView) {
 		return nil, nil, apperr.NotFound()
@@ -813,6 +836,12 @@ func (s *Service) Accept(ctx context.Context, c access.Caller, id uuid.UUID, cod
 		}
 		if x.State != SessionRequested || s.now().Sub(x.RequestedAt) >= RequestWait {
 			return apperr.Conflict("not_waiting", "This request is no longer waiting.")
+		}
+		// A tech-issued-code session is not accepted by typing a code
+		// (ADR-0145): the technician issues the code with IssueCode and the
+		// caller types it.
+		if x.CodeFromTech {
+			return apperr.Conflict("tech_code", "This session issues its code from the console.")
 		}
 		// While the link mode is own_test only the person who made the
 		// link accepts a session from it.
@@ -865,6 +894,118 @@ func (s *Service) Accept(ctx context.Context, c access.Caller, id uuid.UUID, cod
 		return nil, wrong
 	}
 	return out, nil
+}
+
+// IssueCode is how a technician takes a tech-issued-code session (ADR-0145):
+// the console has no code to type, so the server mints the six-digit code,
+// stores its hash, records this technician as the one accepting it, and
+// returns the code once, to this console only, to read to the caller. The
+// caller types it into the runner (SubmitCode), which makes the session
+// active. Calling it again, while the session is still waiting, issues a fresh
+// code (a technician who lost the first one), but only for the technician who
+// took it. It is refused for an ordinary session, which the caller's code
+// accepts instead.
+func (s *Service) IssueCode(ctx context.Context, c access.Caller, id uuid.UUID) (*Session, string, error) {
+	code := NewCode()
+	var out *Session
+	var org uuid.UUID
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		x, _, err := s.loadSession(ctx, tx, c, id)
+		if err != nil {
+			return err
+		}
+		org = x.Organization
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
+		}
+		if !devscope.Allowed(x.Organization) {
+			return apperr.Forbidden()
+		}
+		if !x.CodeFromTech {
+			return apperr.Conflict("not_tech_code", "This session uses the caller's code.")
+		}
+		if x.State != SessionRequested || s.now().Sub(x.RequestedAt) >= RequestWait {
+			return apperr.Conflict("not_waiting", "This request is no longer waiting.")
+		}
+		var me *uuid.UUID
+		if c.Principal != nil {
+			me = &c.Principal.UserID
+		}
+		// The first technician to take it claims it; only they may reissue.
+		if x.AcceptedBy != nil && (me == nil || *x.AcceptedBy != *me) {
+			return apperr.Conflict("claimed", "Another technician is handling this request.")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE quick_assist_sessions
+			SET session_code_hash = $2, code_failures = 0, accepted_by = $3 WHERE id = $1`,
+			x.ID, codeHash(x.ID, code), me); err != nil {
+			return err
+		}
+		x.AcceptedBy = me
+		out = x
+		return s.audit.Write(ctx, tx, s.sessionEvent(c.Actor, x, ActionAccept, audit.Success, map[string]any{"codeFromTech": true}))
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	// The console push wakes the runner's held poll so it shows the input box.
+	s.notify(org, id, SessionRequested)
+	return out, code, nil
+}
+
+// SubmitCode is the caller typing, into the runner, the code the technician
+// read to them (ADR-0145, the tech-issued-code mode). It is the runner's call,
+// authenticated as the session's device. A match makes the session active;
+// three wrong entries decline it with code_failed, exactly as a wrong typed
+// code does in the ordinary mode.
+func (s *Service) SubmitCode(ctx context.Context, device uuid.UUID, code string) error {
+	var wrong *ErrWrongCode
+	var org, sid uuid.UUID
+	activated := false
+	declined := false
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		var id uuid.UUID
+		var hash []byte
+		err := tx.QueryRow(ctx, `SELECT id, organization_id, session_code_hash FROM quick_assist_sessions
+			WHERE device_id = $1 AND state = 'requested' AND code_from_tech AND session_code_hash IS NOT NULL
+			ORDER BY requested_at DESC LIMIT 1 FOR UPDATE`, device).Scan(&id, &org, &hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.Conflict("no_code", "Your technician has not given you a code yet.")
+		}
+		if err != nil {
+			return err
+		}
+		sid = id
+		if !codePattern.MatchString(code) || !compare(codeHash(id, code), hash) {
+			var fails int
+			if err := tx.QueryRow(ctx, `UPDATE quick_assist_sessions SET code_failures = code_failures + 1 WHERE id = $1 RETURNING code_failures`, id).Scan(&fails); err != nil {
+				return err
+			}
+			wrong = &ErrWrongCode{Left: MaxCodeFailures - fails}
+			if fails >= MaxCodeFailures {
+				wrong.Left = 0
+				declined = true
+				if _, err := tx.Exec(ctx, `UPDATE quick_assist_sessions SET state = 'declined', end_reason = 'code_failed', ended_at = now() WHERE id = $1`, id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE quick_assist_sessions SET state = 'active', accepted_at = now(), last_activity_at = now() WHERE id = $1`, id); err != nil {
+			return err
+		}
+		activated = true
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if activated || declined {
+		s.notify(org, sid, SessionActive)
+	}
+	if wrong != nil {
+		return wrong
+	}
+	return nil
 }
 
 // Decline refuses a waiting request.

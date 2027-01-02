@@ -243,13 +243,14 @@ func runSession(ctx context.Context, o Options) error {
 		return err
 	}
 	// Consent comes first, and no flag skips it: nothing is sent to the
-	// server before the user says yes.
+	// server before the user says yes. The code (or, in the tech-issued mode,
+	// the box to type the technician's code) is shown while waiting, once the
+	// mode is known, not here (ADR-0145).
 	if o.UI != nil {
-		o.UI.SetCode(code)
 		o.UI.Notice("")
 	}
 	if o.UI == nil {
-		_, _ = fmt.Fprintf(o.Out, consentTerminal, su.Host, code, "Type YES to allow, anything else to cancel: ")
+		_, _ = fmt.Fprintf(o.Out, consentTerminal, su.Host, "Type YES to allow, anything else to cancel: ")
 	}
 	_, _ = fmt.Fprintf(supportLog, "consent asked: server %s\n", su.Host)
 	yes := false
@@ -289,6 +290,20 @@ func runSession(ctx context.Context, o Options) error {
 		return fmt.Errorf("could not start the session: %w", err)
 	}
 	c.SetIdentity(res.DeviceID, priv)
+	// The session configuration (ADR-0145): the theme and accent to paint the
+	// window, the overlay bar's template, and whether the technician issues the
+	// code. Fetched now, after consent; a failure leaves the safe defaults.
+	cft, banner := false, ""
+	cctx, ccancel := context.WithTimeout(ctx, 6*time.Second)
+	if cfg, cerr := c.QAConfig(cctx); cerr == nil {
+		cft, banner = cfg.CodeFromTech, cfg.Banner
+		if o.UI != nil {
+			o.UI.SetTheme(cfg.Theme, cfg.Accent)
+		}
+	} else {
+		_, _ = fmt.Fprintf(supportLog, "session config not fetched, defaults stay: %v\n", cerr)
+	}
+	ccancel()
 	if o.UI != nil {
 		// The fetch ends before this function returns, so it never writes the log after the caller has it back.
 		bctx, bcancel := context.WithCancel(ctx)
@@ -303,8 +318,19 @@ func runSession(ctx context.Context, o Options) error {
 		_ = c.QAEnd(ctx, "runner_failed", &client.QACleanup{Result: "residue", Checks: []client.QACheck{{Name: "folder_created", OK: false, Detail: err.Error()}}})
 		return err
 	}
-	_, _ = fmt.Fprintf(supportLog, "\nWaiting for %s's technician to accept. Press Ctrl+C to end the session at any time.\n", res.Organization)
-	o.step(splash.StepWaiting, "Waiting for "+res.Organization+"'s technician to accept. Read the code below to them on the phone: only they can accept, and only by typing it.")
+	_, _ = fmt.Fprintf(supportLog, "\nWaiting for %s's technician. Press Ctrl+C to end the session at any time.\n", res.Organization)
+	if cft {
+		// The technician reads the caller a code; the input box appears when
+		// the server says the technician has issued one (ADR-0145).
+		o.step(splash.StepWaiting, "Waiting for "+res.Organization+"'s technician. They will read you a six-digit code on the phone; type it here when they do.")
+	} else {
+		if o.UI != nil {
+			o.UI.SetCode(code)
+		} else {
+			_, _ = fmt.Fprintf(supportLog, "Your session code: %s\nRead this code to the technician on the phone.\n", code)
+		}
+		o.step(splash.StepWaiting, "Waiting for "+res.Organization+"'s technician to accept. Read the code below to them on the phone: only they can accept, and only by typing it.")
+	}
 	cf, err := newConfiner()
 	if err != nil {
 		_, _ = fmt.Fprintf(o.Out, "Remote control cannot be confined to this program: %v\n", err)
@@ -312,7 +338,7 @@ func runSession(ctx context.Context, o Options) error {
 	if cf == nil {
 		cf = &confiner{}
 	}
-	sess := &sessionState{cf: cf, dir: dir, allowed: allowed}
+	sess := &sessionState{cf: cf, dir: dir, allowed: allowed, codeFromTech: cft, banner: banner}
 	reason := run(ctx, c, o, rd, tk.Server, res, sess)
 	// The server is told the session is ending before anything is cleaned up,
 	// so the console drops it at once; the report follows the cleanup.
@@ -371,7 +397,7 @@ func consentWindow(host string) string {
 		"This lets the technician see and control your screen, run programs, see your computer's details and installed updates, and transfer files, until you end this session. Nothing is installed, and everything is removed when it ends.\n\n" +
 		"The technician cannot see or control Windows security prompts or the lock screen: you click those yourself. " +
 		"If they use the built-in screen sharing, a red frame is round your screen while they are connected, and a bar at the top lets you pause everything (Ctrl+Alt+P) or switch the clipboard and file sending off. Files they send you are saved in your Downloads folder.\n\n" +
-		"Read the code below to the technician on the phone: only they can accept, and only by typing it."
+		"After you allow this, a six-digit code appears: read it to the technician on the phone, or type the one they read to you, depending on how your provider set this up."
 }
 
 // applyBranding fetches the server-wide branding and swaps it into the splash.
@@ -434,9 +460,9 @@ screen while they are connected, and a bar at the top says so. The bar lets you
 pause everything (Ctrl+Alt+P) or switch the clipboard and file sending off at
 any time. Files they send you are saved in your Downloads folder.
 
-  Your session code: %s
-  Read this code to the technician on the phone. Only they can accept the
-  session, and only by typing it.
+After you allow this, a six-digit code is shown: read it to the technician on
+the phone, or type the one they read to you, depending on how your provider set
+this up.
 
 %s`
 
@@ -450,10 +476,14 @@ type sessionState struct {
 	ep  *epRun
 	// allowed is when the user clicked Allow.
 	allowed time.Time
+	// codeFromTech is the tech-issued-code mode (ADR-0145): the caller types
+	// the code the technician reads them. banner is the overlay bar's template.
+	codeFromTech bool
+	banner       string
 }
 
 func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, server string, res *client.QAEnrollResult, sess *sessionState) string {
-	env := &Env{Client: c, Opts: o, Conf: sess.cf, Dir: sess.dir, Res: res, Allowed: sess.allowed}
+	env := &Env{Client: c, Opts: o, Conf: sess.cf, Dir: sess.dir, Res: res, Allowed: sess.allowed, Banner: sess.banner}
 	every := o.Poll
 	if every == 0 {
 		every = time.Duration(res.HeartbeatSeconds) * time.Second
@@ -501,6 +531,15 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 			prepared = time.Now()
 		}
 		ready = err == nil && st.State == "requested" && (o.NoMesh || sess.eng != nil)
+		// Tech-issued-code mode (ADR-0145): once the technician has issued a
+		// code, ask the caller to type it and submit it, until it matches, the
+		// caller gives up, or the request ends. Then re-poll at once.
+		if err == nil && sess.codeFromTech && st.State == "requested" && st.AwaitingCode {
+			if r := enterCode(ctx, c, o, rd); r != "" {
+				return r
+			}
+			continue
+		}
 		// The EasyPatch token comes with the first answer after the
 		// technician accepted, or a later one when the engine was busy.
 		if err == nil && st.State == "active" && !epDone && st.EasyPatchToken != "" {
@@ -555,6 +594,60 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 		case <-t.C:
 		}
 	}
+}
+
+// enterCode asks the caller for the code the technician read them and submits
+// it (ADR-0145, the tech-issued-code mode). It retries on a wrong code until
+// the code matches, the caller gives up (returns "user"), or the request's
+// code is gone (the technician withdrew or reissued; returns "" to re-poll).
+func enterCode(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader) string {
+	for {
+		text, ok := promptCode(ctx, o, rd)
+		if !ok {
+			return "user"
+		}
+		err := c.QASubmitCode(ctx, strings.TrimSpace(text))
+		if err == nil {
+			o.step(splash.StepWaiting, "Code accepted. Connecting you to the technician now.")
+			if o.UI != nil {
+				o.UI.Notice("")
+			}
+			return ""
+		}
+		var ce *client.Error
+		if errors.As(err, &ce) {
+			switch ce.Code {
+			case "wrong_code":
+				if o.UI != nil {
+					o.UI.Notice(ce.Message)
+				} else {
+					_, _ = fmt.Fprintln(o.Out, ce.Message)
+				}
+				continue
+			case "no_code":
+				return "" // the code is gone; go back to polling
+			}
+		}
+		if o.UI != nil {
+			o.UI.Notice("Could not send the code: " + err.Error())
+		} else {
+			_, _ = fmt.Fprintf(o.Out, "Could not send the code: %v\n", err)
+		}
+		return ""
+	}
+}
+
+// promptCode reads one code from the splash's text box or the terminal.
+func promptCode(ctx context.Context, o Options, rd *bufio.Reader) (string, bool) {
+	if o.UI != nil {
+		return o.UI.Prompt(ctx, "Enter your code", "Your technician will read you a six-digit code on the phone. Type it here, then Continue.", "Six-digit code")
+	}
+	_, _ = fmt.Fprint(o.Out, "Enter the six-digit code your technician gives you: ")
+	line, err := rd.ReadString('\n')
+	if err != nil {
+		return "", false
+	}
+	return line, true
 }
 
 // askStatus is one poll. The user's End session cuts a held one short.

@@ -33,6 +33,13 @@ const (
 	PathConverted = "/api/agent/v1/qa/converted"
 	// PathBranding returns the server-wide splash branding (ADR-0080).
 	PathBranding = "/api/agent/v1/qa/branding"
+	// PathConfig returns the small session configuration the runner reads
+	// before consent (ADR-0145): theme, accent, overlay banner and whether the
+	// technician issues the code. Unsigned, like the public landing page.
+	PathConfig = "/api/agent/v1/qa/config"
+	// PathSubmitCode carries the caller's typed code in the tech-issued-code
+	// mode (ADR-0145), signed by the session's key.
+	PathSubmitCode = "/api/agent/v1/qa/code"
 	// PathCode is where a runner that has no ticket trades the link code the
 	// page showed for one (public, unsigned, rate limited per address).
 	PathCode = "/qa/code"

@@ -35,6 +35,7 @@ const OrganizationDetailPage = page(() => import("./pages/organizations/Organiza
 const GroupDetailPage = page(() => import("./pages/organizations/GroupDetailPage").then((m) => m.GroupDetailPage));
 const SiteDetailPage = page(() => import("./pages/organizations/SiteDetailPage").then((m) => m.SiteDetailPage));
 const QuickAssistPage = page(() => import("./pages/quickassist/QuickAssistPage").then((m) => m.QuickAssistPage));
+const DirectScreenPage = page(() => import("./pages/quickassist/DirectScreenPage").then((m) => m.DirectScreenPage));
 const SettingsPage = page(() => import("./pages/settings/SettingsPage").then((m) => m.SettingsPage));
 const DesignEditorPage = page(() => import("./pages/settings/wallpaper/DesignEditorPage").then((m) => m.DesignEditorPage));
 const UserDetailPage = page(() => import("./pages/settings/UserDetailPage").then((m) => m.UserDetailPage));
@@ -171,6 +172,8 @@ export function App() {
 
       {/* Remote sessions take the whole window. */}
       <Route path="/devices/:id/remote/:kind" element={<Gate stage="ready"><PageFrame><RemoteSessionPage /></PageFrame></Gate>} />
+      {/* The Quick Assist Direct viewer in its own window or tab (ADR-0145 B1). */}
+      <Route path="/quickassist/sessions/:id/screen" element={<Gate stage="ready"><PageFrame><DirectScreenPage /></PageFrame></Gate>} />
       {/* A Hyper-V console or guest RDP session in its own window (ADR-0104). */}
       <Route path="/hyperv/sessions/:sessionId" element={<Gate stage="ready"><PageFrame><ConsoleSessionPage /></PageFrame></Gate>} />
       {/* So does the editor of one GPO, popped out of the Group Policy tab. */}

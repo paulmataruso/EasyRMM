@@ -77,6 +77,14 @@ func (f *qaFake) RunnerBranding(context.Context) (quickassist.RunnerBranding, er
 	return quickassist.RunnerBranding{}, f.call("branding", uuid.Nil)
 }
 
+func (f *qaFake) RunnerConfig(context.Context) (quickassist.RunnerConfig, error) {
+	return quickassist.RunnerConfig{}, f.call("config", uuid.Nil)
+}
+
+func (f *qaFake) SubmitCode(_ context.Context, d uuid.UUID, code string) error {
+	return f.call("submitcode "+code, d)
+}
+
 func jsonRequest(body string) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
@@ -102,6 +110,7 @@ func TestQuickAssistHandlers(t *testing.T) {
 		{"engine", `{}`, "engine", a.qaEngine, http.StatusNoContent},
 		{"fallback", `{"reason":"slow"}`, "fallback slow", a.qaFallback, http.StatusNoContent},
 		{"direct", `{}`, "stream", a.qaDirect, http.StatusOK},
+		{"submitcode", `{"code":"123456"}`, "submitcode 123456", a.qaSubmitCode, http.StatusNoContent},
 	} {
 		f.err, f.calls = nil, nil
 		w := httptest.NewRecorder()
@@ -146,6 +155,23 @@ func TestQuickAssistHandlers(t *testing.T) {
 	var he *httpapi.Error
 	if err := a.qaEnroll(httptest.NewRecorder(), jsonRequest(`no`)); !errors.As(err, &he) || he.Status != http.StatusBadRequest {
 		t.Errorf("enroll with a bad body: %v", err)
+	}
+
+	// The runner configuration, which is not signed either.
+	f.err, f.calls = nil, nil
+	w = httptest.NewRecorder()
+	if err := a.qaConfig(w, jsonRequest(`{}`)); err != nil || w.Code != http.StatusOK {
+		t.Errorf("config: %v, status %d", err, w.Code)
+	}
+	if len(f.calls) != 1 || f.calls[0] != "config" {
+		t.Errorf("config asked %q", f.calls)
+	}
+
+	// A wrong code is answered 422 with the tries left, not as the ticket refusal.
+	f.err = &quickassist.ErrWrongCode{Left: 2}
+	w = httptest.NewRecorder()
+	if err := a.qaSubmitCode(w, jsonRequest(`{"code":"000000"}`), d, []byte(`{"code":"000000"}`)); !errors.As(err, &he) || he.Status != http.StatusUnprocessableEntity {
+		t.Errorf("wrong code: %v (status %v)", err, he)
 	}
 }
 

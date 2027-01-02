@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
 import type { QuickAssistSession } from "../../api/types";
 import { SUBPROTOCOL, TYPE_CLIP, TYPE_CLIPSET, TYPE_CONTROL, TYPE_CURSOR, TYPE_FILE, TYPE_FILEACK, TYPE_FRAME, TYPE_HELLO, TYPE_INPUT, TYPE_VIEWER } from "../../lib/qadirect";
 import { DirectViewer } from "./DirectViewer";
+import { DirectScreenPage } from "./DirectScreenPage";
 import { engineText } from "./QuickAssistPage";
 
 class FakeSocket {
@@ -241,6 +243,32 @@ describe("Direct viewer", () => {
     expect(screen.getByRole("status")).toHaveTextContent("the session ended");
     fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
     await waitFor(() => expect(FakeSocket.all).toHaveLength(2));
+  });
+
+  it("re-fits when the computer re-sends Hello with a new resolution mid-session (ADR-0145 B2)", async () => {
+    render(<DirectViewer session={session} onClose={() => {}} />);
+    const ws = FakeSocket.all[0]!;
+    act(() => ws.onopen?.());
+    act(() => ws.onmessage?.({ data: json(TYPE_HELLO, { v: 1, input: true, monitors: [{ id: 0, x: 0, y: 0, w: 800, h: 600, primary: true }] }) } as MessageEvent));
+    const canvas = screen.getByLabelText(/The computer's screen/) as HTMLCanvasElement;
+    await waitFor(() => expect(canvas.width).toBe(800));
+    // The user changed their resolution: a new Hello arrives on the same socket and the canvas follows it.
+    act(() => ws.onmessage?.({ data: json(TYPE_HELLO, { v: 1, input: true, monitors: [{ id: 0, x: 0, y: 0, w: 1920, h: 1080, primary: true }] }) } as MessageEvent));
+    await waitFor(() => expect(canvas.width).toBe(1920));
+    expect(canvas.height).toBe(1080);
+  });
+
+  it("renders as a standalone page, opening the session named in the URL (ADR-0145 B1)", () => {
+    render(
+      <MemoryRouter initialEntries={["/quickassist/sessions/s9/screen?name=BACK-OFFICE"]}>
+        <Routes>
+          <Route path="/quickassist/sessions/:id/screen" element={<DirectScreenPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const ws = FakeSocket.all[0]!;
+    expect(ws.url).toMatch(/\/quickassist\/sessions\/s9\/direct$/);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("BACK-OFFICE");
   });
 });
 
