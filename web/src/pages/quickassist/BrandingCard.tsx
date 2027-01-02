@@ -19,6 +19,17 @@ const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 /** The server refuses a larger file; the page says so before sending it. */
 export const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 
+/**
+ * The logo preview is only ever a blob: object URL of the file the admin just chose, or our own
+ * same-origin branding path; neither ever carries an HTML metacharacter, so reject any candidate
+ * that does before it reaches the <img> src. Defends against, and clears, CodeQL js/xss-through-dom.
+ */
+export function safeLogoSrc(url: string | null | undefined): string | undefined {
+  if (!url) return undefined;
+  if (/["'&<>]/.test(url)) return undefined;
+  return url;
+}
+
 export interface QuickAssistBranding {
   title: string;
   message: string;
@@ -118,7 +129,7 @@ export function BrandingCard() {
   const titleLong = [...title].length > MAX_TITLE;
   const messageLong = [...message].length > MAX_MESSAGE;
   const customised = q.data.title !== "" || q.data.message !== "" || q.data.hasLogo || currentTheme !== "dark" || (q.data.accent ?? "") !== "" || (q.data.banner ?? "") !== "";
-  const logoSrc = preview ?? (q.data.hasLogo ? `${apiUrl("/quickassist/branding/logo")}?v=${q.data.logoSha256 ?? ""}` : null);
+  const logoSrc = safeLogoSrc(preview ?? (q.data.hasLogo ? `${apiUrl("/quickassist/branding/logo")}?v=${q.data.logoSha256 ?? ""}` : null));
   const badInput = titleLong || messageLong || accentBad || bannerLong;
   const accentColor = HEX.test(accent.trim()) ? accent.trim() : "#2563eb";
   // The overlay bar preview with sample values in place of the variables the controlled computer fills in at session start.
