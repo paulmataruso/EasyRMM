@@ -5,6 +5,12 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+## [1.13.58] - 2027-01-02
+
+Released with EasyRMM 1.0.0-rc.66.
+
+- No change to the engine. A release publishes its own engine images, and one version is never two builds, so the number moves on.
+
 ## [1.13.57] - 2027-01-01
 
 Released with EasyRMM 1.0.0-rc.65.

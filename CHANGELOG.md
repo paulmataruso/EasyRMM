@@ -6,7 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-Refines **Instant Support** and the Quick Assist remote-control window (ADR-0145).
+## [1.0.0-rc.66] - 2027-01-02
+
+Refines **Instant Support** and the Quick Assist remote-control window (ADR-0145). Ships with patching engine 1.13.58.
 
 ### Added
 - **Tech-issued codes**: a new mode, in **Settings → General**, where the technician reads the six-digit code to the caller instead of the other way round. The caller opens the support app, waits, and types the code you give them from the console.
