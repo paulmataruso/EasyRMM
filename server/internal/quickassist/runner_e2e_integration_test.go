@@ -416,8 +416,12 @@ func TestInstallPermanently(t *testing.T) {
 	go func() {
 		done <- quickassist.Run(context.Background(), quickassistopts(path, e, in, out, &newDevice, &enrolledWith))
 	}()
-	code := waitText(t, out, regexp.MustCompile(`Your session code: (\d{6})`))[1]
+	// The code is shown only after the user allows (ADR-0145: the mode is not
+	// known until after consent), so wait for the consent screen, send YES, then
+	// read the code.
+	waitText(t, out, regexp.MustCompile(`EasyRMM remote support`))
 	_, _ = io.WriteString(w, "YES\n")
+	code := waitText(t, out, codeRe)[1]
 	sid, did := e.session()
 	if _, err := e.svc.Accept(e.ctx, tech, sid, code); err != nil {
 		t.Fatal(err)
